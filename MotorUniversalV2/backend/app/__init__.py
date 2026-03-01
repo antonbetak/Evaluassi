@@ -1,6 +1,7 @@
 """
 Factory de la aplicación Flask
 """
+import os
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
@@ -86,6 +87,48 @@ def create_app(config_name='development'):
     except Exception as e:
         print(f"[INIT] ❌ Error importando partners_bp: {e}")
         raise
+
+    try:
+        from app.routes.verify import bp as verify_bp
+        print("[INIT] ✅ verify_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando verify_bp: {e}")
+        raise
+
+    try:
+        from app.routes.balance import bp as balance_bp
+        print("[INIT] ✅ balance_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando balance_bp: {e}")
+        raise
+
+    try:
+        from app.routes.activity import bp as activity_bp
+        print("[INIT] ✅ activity_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando activity_bp: {e}")
+        raise
+
+    try:
+        from app.routes.badges import bp as badges_bp
+        print("[INIT] ✅ badges_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando badges_bp: {e}")
+        raise
+
+    try:
+        from app.routes.support import bp as support_bp
+        print("[INIT] ✅ support_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando support_bp: {e}")
+        raise
+    
+    try:
+        from app.routes.support_chat import bp as support_chat_bp
+        print("[INIT] ✅ support_chat_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando support_chat_bp: {e}")
+        raise
     
     print("[INIT] Registrando blueprints...")
     app.register_blueprint(auth.bp, url_prefix='/api/auth')
@@ -96,12 +139,18 @@ def create_app(config_name='development'):
     print("[INIT] ✅ users registrado")
     app.register_blueprint(health.bp, url_prefix='/api')
     print("[INIT] ✅ health registrado")
-    app.register_blueprint(init.init_bp, url_prefix='/api')
-    print("[INIT] ✅ init registrado")
-    app.register_blueprint(reset.reset_bp, url_prefix='/api')
-    print("[INIT] ✅ reset registrado")
-    app.register_blueprint(debug.debug_bp, url_prefix='/api')
-    print("[INIT] ✅ debug registrado")
+    # SECURITY: init, reset y debug deshabilitados en producción
+    # Estos blueprints contienen endpoints destructivos (drop_all, create_all)
+    # Solo habilitar temporalmente durante mantenimiento con ENABLE_DEV_ENDPOINTS=true
+    if os.environ.get('ENABLE_DEV_ENDPOINTS', 'false').lower() == 'true':
+        app.register_blueprint(init.init_bp, url_prefix='/api')
+        print("[INIT] ⚠️ init registrado (DEV MODE)")
+        app.register_blueprint(reset.reset_bp, url_prefix='/api')
+        print("[INIT] ⚠️ reset registrado (DEV MODE)")
+        app.register_blueprint(debug.debug_bp, url_prefix='/api')
+        print("[INIT] ⚠️ debug registrado (DEV MODE)")
+    else:
+        print("[INIT] 🔒 init/reset/debug DESHABILITADOS (producción)")
     app.register_blueprint(study_contents_bp, url_prefix='/api/study-contents')
     print("[INIT] ✅ study-contents registrado")
     app.register_blueprint(conocer_bp, url_prefix='/api/conocer')
@@ -110,6 +159,28 @@ def create_app(config_name='development'):
     print("[INIT] ✅ standards registrado")
     app.register_blueprint(partners_bp, url_prefix='/api/partners')
     print("[INIT] ✅ partners registrado")
+    app.register_blueprint(verify_bp, url_prefix='/api/verify')
+    print("[INIT] ✅ verify registrado (rutas públicas)")
+    app.register_blueprint(balance_bp, url_prefix='/api/balance')
+    print("[INIT] ✅ balance registrado (saldos y solicitudes)")
+    app.register_blueprint(activity_bp, url_prefix='/api/activity')
+    print("[INIT] ✅ activity registrado (logs de actividad)")
+    app.register_blueprint(badges_bp, url_prefix='/api/badges')
+    print("[INIT] ✅ badges registrado (insignias digitales)")
+    
+    try:
+        from app.routes.vm_sessions import bp as vm_sessions_bp
+        print("[INIT] ✅ vm_sessions_bp importado")
+    except Exception as e:
+        print(f"[INIT] ❌ Error importando vm_sessions_bp: {e}")
+        raise
+    
+    app.register_blueprint(vm_sessions_bp, url_prefix='/api/vm-sessions')
+    print("[INIT] ✅ vm-sessions registrado (máquinas virtuales)")
+    app.register_blueprint(support_bp)
+    print("[INIT] ✅ support registrado")
+    app.register_blueprint(support_chat_bp)
+    print("[INIT] ✅ support-chat registrado")
     
     # Importar y registrar user_management
     from app.routes.user_management import bp as user_management_bp
@@ -122,6 +193,11 @@ def create_app(config_name='development'):
     with app.app_context():
         ensure_sqlite_schema(app)
         ensure_label_style_column(app)
+        try:
+            from app.auto_migrate import check_and_create_support_chat_tables
+            check_and_create_support_chat_tables()
+        except Exception as e:
+            print(f"[AUTO-MIGRATE] Error verificando tablas support chat: {e}")
     
     # Manejadores de errores
     register_error_handlers(app)

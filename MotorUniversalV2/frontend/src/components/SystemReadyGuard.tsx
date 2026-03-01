@@ -1,5 +1,4 @@
 import { useState, useEffect, ReactNode } from 'react'
-import { isSupportPreviewEnabled } from '../support/supportPreview'
 
 interface SystemReadyGuardProps {
   children: ReactNode
@@ -13,21 +12,22 @@ interface SystemStatus {
   showTip: boolean
 }
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001'
+// Usar la URL del backend de Azure Container Apps en producción
+const API_URL = import.meta.env.VITE_API_URL || 
+  (import.meta.env.MODE === 'production' 
+    ? 'https://evaluaasi-motorv2-api.purpleocean-384694c4.southcentralus.azurecontainerapps.io/api'
+    : '/api')
 const MAX_ATTEMPTS = 5
 const RETRY_DELAY = 5000 // 5 seconds
 
 export default function SystemReadyGuard({ children }: SystemReadyGuardProps) {
-  // DEV ONLY: permitir acceso directo al módulo soporte en /dev/support sin warmup
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/dev/support')) {
+  // En desarrollo no bloquear la app por warmup/CORS.
+  if (import.meta.env.DEV) {
     return <>{children}</>
   }
-  // DEV ONLY: permitir acceso directo al módulo soporte en /support con preview sin warmup
-  if (
-    typeof window !== 'undefined' &&
-    isSupportPreviewEnabled() &&
-    window.location.pathname.startsWith('/support')
-  ) {
+
+  // Permitir acceso directo al módulo soporte sin warmup
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/support')) {
     return <>{children}</>
   }
 
@@ -58,8 +58,8 @@ export default function SystemReadyGuard({ children }: SystemReadyGuardProps) {
         const controller = new AbortController()
         const timeoutSignal = setTimeout(() => controller.abort(), 60000) // 60s timeout for cold start
 
-        // API_URL already includes /api, so use /warmup directly
-        const response = await fetch(`${API_URL}/api/warmup`, {
+        // API_URL already includes /api in dev/prod config, so use /warmup directly
+        const response = await fetch(`${API_URL}/warmup`, {
           signal: controller.signal
         })
 
@@ -91,6 +91,28 @@ export default function SystemReadyGuard({ children }: SystemReadyGuardProps) {
           timeoutId = setTimeout(checkSystem, RETRY_DELAY)
           return
         }
+
+        // Para cualquier otro status no exitoso, reintentar hasta MAX_ATTEMPTS
+        if (isMounted) {
+          if (currentAttempts >= MAX_ATTEMPTS) {
+            setStatus(prev => ({
+              ...prev,
+              isChecking: false,
+              message: `Servidor no disponible (HTTP ${response.status}).`,
+              showTip: false
+            }))
+            return
+          }
+
+          setStatus(prev => ({
+            ...prev,
+            isChecking: false,
+            message: 'Iniciando el sistema...',
+            showTip: currentAttempts >= 2
+          }))
+          timeoutId = setTimeout(checkSystem, RETRY_DELAY)
+        }
+        return
 
       } catch (error) {
         console.log('System check error:', error)

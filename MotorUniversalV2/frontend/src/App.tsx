@@ -1,24 +1,28 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense } from 'react'
 import { useAuthStore } from './store/authStore'
 import LoadingSpinner from './components/LoadingSpinner'
 import InactivityWatcher from './components/InactivityWatcher'
 import SystemReadyGuard from './components/SystemReadyGuard'
+import GlobalNotifications from './components/ui/GlobalNotifications'
+import AuthProvider from './components/auth/AuthProvider'
 
 // Eager imports (necesarios inmediatamente)
 import Layout from './components/layout/Layout'
 import ProtectedRoute from './components/auth/ProtectedRoute'
-import SupportLayout from './components/support/SupportLayout'
 import SupportGuard from './components/support/SupportGuard'
-import { isSupportPreviewEnabled, logSupportPreviewOnce } from './support/supportPreview'
+import SupportLayout from './components/support/SupportLayout'
 
 // Lazy imports (cargados bajo demanda)
 const LandingPage = lazy(() => import('./pages/landing/LandingPage'))
 const PrivacyPolicyPage = lazy(() => import('./pages/landing/PrivacyPolicyPage'))
 const PrivacyPolicyFullPage = lazy(() => import('./pages/landing/PrivacyPolicyFullPage'))
 const TermsOfServicePage = lazy(() => import('./pages/landing/TermsOfServicePage'))
+const VerifyPage = lazy(() => import('./pages/verify/VerifyPage'))
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'))
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'))
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'))
 const HomePage = lazy(() => import('./pages/HomePage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const ExamsListPage = lazy(() => import('./pages/exams/ExamsListPage'))
@@ -45,17 +49,20 @@ const StudyContentDetailPage = lazy(() => import('./pages/study-contents/StudyCo
 const StudyContentCandidatePage = lazy(() => import('./pages/study-contents/StudyContentCandidatePage'))
 const StudyContentPreviewPage = lazy(() => import('./pages/study-contents/StudyContentPreviewPage'))
 const StudyInteractiveExercisePage = lazy(() => import('./pages/study-contents/StudyInteractiveExercisePage'))
+const ReadingEditorPage = lazy(() => import('./pages/study-contents/ReadingEditorPage'))
+const VideoEditorPage = lazy(() => import('./pages/study-contents/VideoEditorPage'))
+const DownloadableEditorPage = lazy(() => import('./pages/study-contents/DownloadableEditorPage'))
 
 // Componente que decide qué página de detalle mostrar según el rol
 const StudyContentDetailRouter = () => {
   const { user } = useAuthStore()
-  return user?.role === 'candidato' ? <StudyContentCandidatePage /> : <StudyContentDetailPage />
+  return (user?.role === 'candidato' || user?.role === 'responsable') ? <StudyContentCandidatePage /> : <StudyContentDetailPage />
 }
 
 // Componente que envuelve ExamTestResultsPage en Layout para candidatos
 const ExamTestResultsRouter = () => {
   const { user } = useAuthStore()
-  if (user?.role === 'candidato') {
+  if (user?.role === 'candidato' || user?.role === 'responsable') {
     return (
       <Layout>
         <ExamTestResultsPage />
@@ -66,12 +73,41 @@ const ExamTestResultsRouter = () => {
 }
 
 // Componente que redirige al coordinador si intenta acceder a rutas restringidas
+// @ts-ignore: Reserved for future use
 const RestrictedForCoordinator = ({ children }: { children: React.ReactNode }) => {
   const { user } = useAuthStore()
   if (user?.role === 'coordinator') {
     return <Navigate to="/dashboard" replace />
   }
   return <>{children}</>
+}
+
+// Componente que redirige a gerente/financiero si intenta acceder a rutas restringidas
+const RestrictedForGerenteFin = ({ children }: { children: React.ReactNode }) => {
+  const { user } = useAuthStore()
+  if (user?.role === 'coordinator' || user?.role === 'gerente' || user?.role === 'financiero') {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <>{children}</>
+}
+
+// Componente que solo bloquea gerente/financiero (permite coordinator y editor)
+const RestrictedForGerenteFinOnly = ({ children }: { children: React.ReactNode }) => {
+  const { user } = useAuthStore()
+  if (user?.role === 'gerente' || user?.role === 'financiero') {
+    return <Navigate to="/dashboard" replace />
+  }
+  return <>{children}</>
+}
+
+// Redirección de dashboard por rol para evitar caer en vista de candidato cuando es soporte.
+const DashboardRouter = () => {
+  const { user } = useAuthStore()
+  const normalizedRole = String(user?.role || '').trim().toLowerCase()
+  if (normalizedRole === 'soporte' || normalizedRole === 'support') {
+    return <Navigate to="/support/dashboard" replace />
+  }
+  return <HomePage />
 }
 
 // Certificates
@@ -84,9 +120,11 @@ const StandardsListPage = lazy(() => import('./pages/standards/StandardsListPage
 const StandardFormPage = lazy(() => import('./pages/standards/StandardFormPage'))
 const StandardDetailPage = lazy(() => import('./pages/standards/StandardDetailPage'))
 const DeletionRequestsPage = lazy(() => import('./pages/standards/DeletionRequestsPage'))
+const BrandsListPage = lazy(() => import('./pages/standards/BrandsListPage'))
+const BrandFormPage = lazy(() => import('./pages/standards/BrandFormPage'))
+const CertificateTemplateEditorPage = lazy(() => import('./pages/standards/CertificateTemplateEditorPage'))
 
 // Partners (Coordinador)
-const PartnersDashboardPage = lazy(() => import('./pages/partners/PartnersDashboardPage'))
 const PartnersListPage = lazy(() => import('./pages/partners/PartnersListPage'))
 const PartnerFormPage = lazy(() => import('./pages/partners/PartnerFormPage'))
 const PartnerDetailPage = lazy(() => import('./pages/partners/PartnerDetailPage'))
@@ -94,36 +132,105 @@ const CampusFormPage = lazy(() => import('./pages/partners/CampusFormPage'))
 const CampusDetailPage = lazy(() => import('./pages/partners/CampusDetailPage'))
 const GroupFormPage = lazy(() => import('./pages/partners/GroupFormPage'))
 const GroupDetailPage = lazy(() => import('./pages/partners/GroupDetailPage'))
+const GroupMembersPage = lazy(() => import('./pages/partners/GroupMembersPage'))
+// GroupExamsPage removed — functionality merged into GroupDetailPage
+const GroupDocumentsPage = lazy(() => import('./pages/partners/GroupDocumentsPage'))
+const GroupCertReportePage = lazy(() => import('./pages/partners/certificates/GroupCertReportePage'))
+const GroupCertEduitPage = lazy(() => import('./pages/partners/certificates/GroupCertEduitPage'))
+const GroupCertConocerPage = lazy(() => import('./pages/partners/certificates/GroupCertConocerPage'))
+const GroupCertInsigniaPage = lazy(() => import('./pages/partners/certificates/GroupCertInsigniaPage'))
+const GroupAnalyticsPage = lazy(() => import('./pages/partners/GroupAnalyticsPage'))
+const GroupAssignCandidatesPage = lazy(() => import('./pages/partners/GroupAssignCandidatesPage'))
+const GroupBulkUploadPage = lazy(() => import('./pages/partners/GroupBulkUploadPage'))
+const ExamSelectConfigPage = lazy(() => import('./pages/partners/exam-assignment/ExamSelectConfigPage'))
+const ExamSelectMaterialsPage = lazy(() => import('./pages/partners/exam-assignment/ExamSelectMaterialsPage'))
+const ExamAssignMembersPage = lazy(() => import('./pages/partners/exam-assignment/ExamAssignMembersPage'))
+const ExamAssignmentReviewPage = lazy(() => import('./pages/partners/exam-assignment/ExamAssignmentReviewPage'))
+const GroupAssignMaterialsPage = lazy(() => import('./pages/partners/GroupAssignMaterialsPage'))
+const GroupEditAssignmentMembersPage = lazy(() => import('./pages/partners/GroupEditAssignmentMembersPage'))
+const SwapHistoryPage = lazy(() => import('./pages/partners/SwapHistoryPage'))
+const AssignmentDetailPage = lazy(() => import('./pages/partners/AssignmentDetailPage'))
+const CampusActivationPage = lazy(() => import('./pages/partners/CampusActivationPage'))
+const AssignResponsablePage = lazy(() => import('./pages/partners/AssignResponsablePage'))
+const SchoolCycleDetailPage = lazy(() => import('./pages/partners/SchoolCycleDetailPage'))
+const EcmAssignmentsPage = lazy(() => import('./pages/partners/EcmAssignmentsPage'))
+const EcmAssignmentDetailPage = lazy(() => import('./pages/partners/EcmAssignmentDetailPage'))
+const CandidateAssignmentDetailPage = lazy(() => import('./pages/partners/CandidateAssignmentDetailPage'))
+const ConocerTramitesPage = lazy(() => import('./pages/partners/ConocerTramitesPage'))
+const ConocerUploadPage = lazy(() => import('./pages/partners/ConocerUploadPage'))
+const ConocerUploadHistoryPage = lazy(() => import('./pages/partners/ConocerUploadHistoryPage'))
+const ConocerUploadDetailPage = lazy(() => import('./pages/partners/ConocerUploadDetailPage'))
+const ConocerContactsPage = lazy(() => import('./pages/partners/ConocerContactsPage'))
+
+// Responsable de Plantel
+const MiPlantelPage = lazy(() => import('./pages/responsable/MiPlantelPage'))
+const MiPlantelReportesPage = lazy(() => import('./pages/responsable/MiPlantelReportesPage'))
+const MiPlantelCertificadosPage = lazy(() => import('./pages/responsable/MiPlantelCertificadosPage'))
+const MiPlantelGrupoDetailPage = lazy(() => import('./pages/responsable/MiPlantelGrupoDetailPage'))
+
+// Responsable de Partner
+const ResponsablePartnerDashboard = lazy(() => import('./pages/responsable_partner/ResponsablePartnerDashboard'))
+const ResponsablePartnerCertificadosPage = lazy(() => import('./pages/responsable_partner/ResponsablePartnerCertificadosPage'))
+
+// Financiero (Gestión de saldos)
+const FinancieroDashboard = lazy(() => import('./pages/financiero/FinancieroDashboard'))
+const FinancieroSolicitudesPage = lazy(() => import('./pages/financiero/FinancieroSolicitudesPage'))
+const FinancieroSolicitudDetailPage = lazy(() => import('./pages/financiero/FinancieroSolicitudDetailPage'))
+
+// Gerente (Portal de gerencia)
+const GerenteDashboard = lazy(() => import('./pages/gerente/GerenteDashboard'))
+const GerenteApprovalsPage = lazy(() => import('./pages/gerente/GerenteApprovalsPage'))
+const GerenteApprovalDetailPage = lazy(() => import('./pages/gerente/GerenteApprovalDetailPage'))
+const GerenteActivityLogsPage = lazy(() => import('./pages/gerente/GerenteActivityLogsPage'))
+const GerenteSecurityPage = lazy(() => import('./pages/gerente/GerenteSecurityPage'))
+const GerenteReportsPage = lazy(() => import('./pages/gerente/GerenteReportsPage'))
+const GerenteDelegacionesPage = lazy(() => import('./pages/gerente/GerenteDelegacionesPage'))
+
+// Coordinador - Saldo
+const MiSaldoPage = lazy(() => import('./pages/coordinador/MiSaldoPage'))
+const MiSolicitudDetailPage = lazy(() => import('./pages/coordinador/MiSolicitudDetailPage'))
+const SolicitarSaldoPage = lazy(() => import('./pages/coordinador/SolicitarSaldoPage'))
+const SolicitarBecaPage = lazy(() => import('./pages/coordinador/SolicitarBecaPage'))
+const HistorialSolicitudesPage = lazy(() => import('./pages/coordinador/HistorialSolicitudesPage'))
+const HistorialMovimientosPage = lazy(() => import('./pages/coordinador/HistorialMovimientosPage'))
+const HistorialAsignacionesPage = lazy(() => import('./pages/coordinador/HistorialAsignacionesPage'))
+
+// VM Sessions (Máquinas Virtuales)
+const VmSchedulingPage = lazy(() => import('./pages/vm-sessions/VmSchedulingPage'))
+
+// Grupos (gestión de grupos por plantel)
+const GruposListPage = lazy(() => import('./pages/grupos/GruposListPage'))
 
 // User Management (Gestión de Usuarios)
 const UsersListPage = lazy(() => import('./pages/users/UsersListPage'))
 const UserFormPage = lazy(() => import('./pages/users/UserFormPage'))
 const UserDetailPage = lazy(() => import('./pages/users/UserDetailPage'))
 
-// Support (Soporte)
+// Badges (Insignias Digitales)
+const BadgeTemplatesPage = lazy(() => import('./pages/badges/BadgeTemplatesPage'))
+const BadgeTemplateFormPage = lazy(() => import('./pages/badges/BadgeTemplateFormPage'))
+const CandidateSupportChatPage = lazy(() => import('./pages/candidate/CandidateSupportChatPage'))
+
+// Soporte
 const SupportDashboardPage = lazy(() => import('./pages/support/SupportDashboardPage'))
+const SupportCampusesPage = lazy(() => import('./pages/support/SupportCampusesPage'))
 const SupportUsersPage = lazy(() => import('./pages/support/SupportUsersPage'))
 const SupportCommunicationPage = lazy(() => import('./pages/support/SupportCommunicationPage'))
-const SupportCampusesPage = lazy(() => import('./pages/support/SupportCampusesPage'))
 const SupportCalendarPage = lazy(() => import('./pages/support/SupportCalendarPage'))
 const SupportSessionsPage = lazy(() => import('./pages/support/SupportSessionsPage'))
-const SupportCertificatesPage = lazy(() => import('./pages/support/SupportCertificatesPage'))
 const SupportSettingsPage = lazy(() => import('./pages/support/SupportSettingsPage'))
 
 function App() {
   const { isAuthenticated } = useAuthStore()
-  const supportPreviewEnabled = isSupportPreviewEnabled()
-
-  useEffect(() => {
-    logSupportPreviewOnce()
-  }, [])
 
   return (
     <SystemReadyGuard>
-      <BrowserRouter>
-        <InactivityWatcher timeoutMinutes={15}>
-          <Suspense fallback={<LoadingSpinner message="Cargando..." fullScreen />}>
-            <Routes>
+      <AuthProvider>
+        <GlobalNotifications />
+        <BrowserRouter>
+          <InactivityWatcher timeoutMinutes={15}>
+            <Suspense fallback={<LoadingSpinner message="Cargando..." fullScreen />}>
+              <Routes>
             {/* Landing Page - Public */}
             <Route path="/" element={
               isAuthenticated ? <Navigate to="/dashboard" /> : <LandingPage />
@@ -134,6 +241,9 @@ function App() {
           <Route path="/politica-privacidad" element={<PrivacyPolicyFullPage />} />
           <Route path="/terminos" element={<TermsOfServicePage />} />
           
+          {/* Certificate Verification - Public */}
+          <Route path="/verify/:code" element={<VerifyPage />} />
+          
           {/* Public routes */}
           <Route path="/login" element={
             isAuthenticated ? <Navigate to="/dashboard" /> : <LoginPage />
@@ -141,64 +251,107 @@ function App() {
           <Route path="/register" element={
             isAuthenticated ? <Navigate to="/dashboard" /> : <RegisterPage />
           } />
+          <Route path="/forgot-password" element={
+            isAuthenticated ? <Navigate to="/dashboard" /> : <ForgotPasswordPage />
+          } />
+          <Route path="/reset-password" element={
+            isAuthenticated ? <Navigate to="/dashboard" /> : <ResetPasswordPage />
+          } />
 
           {/* Protected routes */}
           <Route element={<ProtectedRoute />}>
             {/* Rutas de pantalla completa (sin navbar) */}
             <Route path="/test-exams/:examId/run" element={<ExamTestRunPage />} />
             <Route path="/test-exams/:examId/results" element={<ExamTestResultsRouter />} />
+
+            {/* Soporte - ventana especial */}
+            <Route element={<SupportGuard />}>
+              <Route path="/support" element={<SupportLayout />}>
+                <Route index element={<Navigate to="dashboard" replace />} />
+                <Route path="dashboard" element={<SupportDashboardPage />} />
+                <Route path="campuses" element={<SupportCampusesPage />} />
+                <Route path="users" element={<SupportUsersPage />} />
+                <Route path="communication" element={<SupportCommunicationPage />} />
+                <Route path="calendar" element={<SupportCalendarPage />} />
+                <Route path="sessions" element={<SupportSessionsPage />} />
+                <Route path="settings" element={<SupportSettingsPage />} />
+              </Route>
+
+              <Route path="/dev/support" element={<SupportLayout />}>
+                <Route index element={<Navigate to="dashboard" replace />} />
+                <Route path="dashboard" element={<SupportDashboardPage />} />
+                <Route path="campuses" element={<SupportCampusesPage />} />
+                <Route path="users" element={<SupportUsersPage />} />
+                <Route path="communication" element={<SupportCommunicationPage />} />
+                <Route path="calendar" element={<SupportCalendarPage />} />
+                <Route path="sessions" element={<SupportSessionsPage />} />
+                <Route path="settings" element={<SupportSettingsPage />} />
+              </Route>
+            </Route>
             
             <Route element={<Layout />}>
-              <Route path="/dashboard" element={<HomePage />} />
+              <Route path="/dashboard" element={<DashboardRouter />} />
               <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/chat-soporte" element={<CandidateSupportChatPage />} />
               
               {/* Study Contents Preview - con navbar */}
-              <Route path="/study-contents/:id/preview" element={<RestrictedForCoordinator><StudyContentPreviewPage /></RestrictedForCoordinator>} />
+              <Route path="/study-contents/:id/preview" element={<RestrictedForGerenteFin><StudyContentPreviewPage /></RestrictedForGerenteFin>} />
               
-              {/* Exams - Restringido para coordinador */}
-              <Route path="/exams" element={<RestrictedForCoordinator><ExamsListPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/create" element={<RestrictedForCoordinator><ExamCreatePage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:id/edit" element={<RestrictedForCoordinator><ExamEditPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:id/select-mode" element={<RestrictedForCoordinator><ExamModeSelectorPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:id/preview/:mode" element={<RestrictedForCoordinator><ExamPreviewPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:id/preview" element={<RestrictedForCoordinator><ExamPreviewPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:id/onboarding/:mode" element={<RestrictedForCoordinator><ExamOnboardingPage /></RestrictedForCoordinator>} />
+              {/* Exams - Restringido para coordinador, gerente y financiero */}
+              <Route path="/exams" element={<RestrictedForGerenteFin><ExamsListPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/create" element={<RestrictedForGerenteFin><ExamCreatePage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:id/edit" element={<RestrictedForGerenteFin><ExamEditPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:id/select-mode" element={<RestrictedForGerenteFin><ExamModeSelectorPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:id/preview/:mode" element={<RestrictedForGerenteFin><ExamPreviewPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:id/preview" element={<RestrictedForGerenteFin><ExamPreviewPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:id/onboarding/:mode" element={<RestrictedForGerenteFin><ExamOnboardingPage /></RestrictedForGerenteFin>} />
               
-              {/* Categories - Restringido para coordinador */}
-              <Route path="/exams/:examId/categories/:categoryId" element={<RestrictedForCoordinator><CategoryDetailPage /></RestrictedForCoordinator>} />
+              {/* Categories - Restringido para coordinador, gerente y financiero */}
+              <Route path="/exams/:examId/categories/:categoryId" element={<RestrictedForGerenteFin><CategoryDetailPage /></RestrictedForGerenteFin>} />
               
-              {/* Topics - Restringido para coordinador */}
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId" element={<RestrictedForCoordinator><TopicDetailPage /></RestrictedForCoordinator>} />
+              {/* Topics - Restringido para coordinador, gerente y financiero */}
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId" element={<RestrictedForGerenteFin><TopicDetailPage /></RestrictedForGerenteFin>} />
               
-              {/* Answers - Restringido para coordinador */}
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/answer" element={<RestrictedForCoordinator><TrueFalseAnswerPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/multiple-choice" element={<RestrictedForCoordinator><MultipleChoiceAnswerPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/multiple-select" element={<RestrictedForCoordinator><MultipleSelectAnswerPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/ordering" element={<RestrictedForCoordinator><OrderingAnswerPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/drag-drop" element={<RestrictedForCoordinator><DragDropAnswerPage /></RestrictedForCoordinator>} />
-              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/column-grouping" element={<RestrictedForCoordinator><ColumnGroupingAnswerPage /></RestrictedForCoordinator>} />
+              {/* Answers - Restringido para coordinador, gerente y financiero */}
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/answer" element={<RestrictedForGerenteFin><TrueFalseAnswerPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/multiple-choice" element={<RestrictedForGerenteFin><MultipleChoiceAnswerPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/multiple-select" element={<RestrictedForGerenteFin><MultipleSelectAnswerPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/ordering" element={<RestrictedForGerenteFin><OrderingAnswerPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/drag-drop" element={<RestrictedForGerenteFin><DragDropAnswerPage /></RestrictedForGerenteFin>} />
+              <Route path="/exams/:examId/categories/:categoryId/topics/:topicId/questions/:questionId/column-grouping" element={<RestrictedForGerenteFin><ColumnGroupingAnswerPage /></RestrictedForGerenteFin>} />
               
-              {/* Study Contents - Restringido para coordinador */}
-              <Route path="/study-contents" element={<RestrictedForCoordinator><StudyContentsListPage /></RestrictedForCoordinator>} />
-              <Route path="/study-contents/create" element={<RestrictedForCoordinator><StudyContentCreatePage /></RestrictedForCoordinator>} />
-              <Route path="/study-contents/:id" element={<RestrictedForCoordinator><StudyContentDetailRouter /></RestrictedForCoordinator>} />
-              <Route path="/study-contents/:id/edit" element={<RestrictedForCoordinator><StudyContentCreatePage /></RestrictedForCoordinator>} />
+              {/* Study Contents - Restringido para coordinador, gerente y financiero */}
+              <Route path="/study-contents" element={<RestrictedForGerenteFin><StudyContentsListPage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/create" element={<RestrictedForGerenteFin><StudyContentCreatePage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id" element={<RestrictedForGerenteFin><StudyContentDetailRouter /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id/edit" element={<RestrictedForGerenteFin><StudyContentCreatePage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id/reading" element={<RestrictedForGerenteFin><ReadingEditorPage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id/video" element={<RestrictedForGerenteFin><VideoEditorPage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id/downloadable" element={<RestrictedForGerenteFin><DownloadableEditorPage /></RestrictedForGerenteFin>} />
+              <Route path="/study-contents/:id/sessions/:sessionId/topics/:topicId/interactive" element={<RestrictedForGerenteFin><StudyInteractiveExercisePage /></RestrictedForGerenteFin>} />
               
-              {/* Standards (ECM) - Restringido para coordinador */}
-              <Route path="/standards" element={<RestrictedForCoordinator><StandardsListPage /></RestrictedForCoordinator>} />
-              <Route path="/standards/new" element={<RestrictedForCoordinator><StandardFormPage /></RestrictedForCoordinator>} />
-              <Route path="/standards/deletion-requests" element={<RestrictedForCoordinator><DeletionRequestsPage /></RestrictedForCoordinator>} />
-              <Route path="/standards/:id" element={<RestrictedForCoordinator><StandardDetailPage /></RestrictedForCoordinator>} />
-              <Route path="/standards/:id/edit" element={<RestrictedForCoordinator><StandardFormPage /></RestrictedForCoordinator>} />
-              <Route path="/study-contents/:id/sessions/:sessionId/topics/:topicId/interactive" element={<RestrictedForCoordinator><StudyInteractiveExercisePage /></RestrictedForCoordinator>} />
+              {/* Standards (ECM) - Restringido para gerente y financiero (coordinador tiene acceso) */}
+              <Route path="/standards" element={<RestrictedForGerenteFinOnly><StandardsListPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/new" element={<RestrictedForGerenteFinOnly><StandardFormPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/brands" element={<RestrictedForGerenteFinOnly><BrandsListPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/brands/new" element={<RestrictedForGerenteFinOnly><BrandFormPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/brands/:id/edit" element={<RestrictedForGerenteFinOnly><BrandFormPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/:id" element={<RestrictedForGerenteFinOnly><StandardDetailPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/:id/edit" element={<RestrictedForGerenteFinOnly><StandardFormPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/:id/certificate-template" element={<RestrictedForGerenteFinOnly><CertificateTemplateEditorPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/standards/deletion-requests" element={<RestrictedForGerenteFinOnly><DeletionRequestsPage /></RestrictedForGerenteFinOnly>} />
               
-              {/* Certificates - Restringido para coordinador */}
-              <Route path="/certificates" element={<RestrictedForCoordinator><CertificatesPage /></RestrictedForCoordinator>} />
-              <Route path="/certificates/evaluation-report/:examId" element={<RestrictedForCoordinator><EvaluationReportDetailPage /></RestrictedForCoordinator>} />
-              <Route path="/certificates/evaluation-report/:examId/result/:resultId" element={<RestrictedForCoordinator><ResultDetailPage /></RestrictedForCoordinator>} />
+              {/* Certificates - Restringido para coordinador, gerente y financiero */}
+              <Route path="/certificates" element={<RestrictedForGerenteFin><CertificatesPage /></RestrictedForGerenteFin>} />
+              <Route path="/certificates/evaluation-report/:examId" element={<RestrictedForGerenteFin><EvaluationReportDetailPage /></RestrictedForGerenteFin>} />
+              <Route path="/certificates/evaluation-report/:examId/result/:resultId" element={<RestrictedForGerenteFin><ResultDetailPage /></RestrictedForGerenteFin>} />
+              
+              {/* Badges (Insignias Digitales) - Permitido para admin, developer, coordinator, editor */}
+              <Route path="/badges/templates" element={<RestrictedForGerenteFinOnly><BadgeTemplatesPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/badges/templates/new" element={<RestrictedForGerenteFinOnly><BadgeTemplateFormPage /></RestrictedForGerenteFinOnly>} />
+              <Route path="/badges/templates/:id/edit" element={<RestrictedForGerenteFinOnly><BadgeTemplateFormPage /></RestrictedForGerenteFinOnly>} />
               
               {/* Partners (Coordinador) */}
-              <Route path="/partners/dashboard" element={<PartnersDashboardPage />} />
               <Route path="/partners" element={<PartnersListPage />} />
               <Route path="/partners/new" element={<PartnerFormPage />} />
               <Route path="/partners/:partnerId" element={<PartnerDetailPage />} />
@@ -206,9 +359,81 @@ function App() {
               <Route path="/partners/:partnerId/campuses/new" element={<CampusFormPage />} />
               <Route path="/partners/campuses/:campusId" element={<CampusDetailPage />} />
               <Route path="/partners/campuses/:campusId/edit" element={<CampusFormPage />} />
+              <Route path="/partners/campuses/:campusId/activate" element={<CampusActivationPage />} />
+              <Route path="/partners/campuses/:campusId/assign-responsable" element={<AssignResponsablePage />} />
               <Route path="/partners/campuses/:campusId/groups/new" element={<GroupFormPage />} />
+              <Route path="/partners/cycles/:cycleId" element={<SchoolCycleDetailPage />} />
               <Route path="/partners/groups/:groupId" element={<GroupDetailPage />} />
+              <Route path="/partners/groups/:groupId/members" element={<GroupMembersPage />} />
+              {/* /partners/groups/:groupId/exams removed — handled in GroupDetailPage */}
+              <Route path="/partners/groups/:groupId/documents" element={<GroupDocumentsPage />} />
+              <Route path="/partners/groups/:groupId/documents/reporte" element={<GroupCertReportePage />} />
+              <Route path="/partners/groups/:groupId/documents/eduit" element={<GroupCertEduitPage />} />
+              <Route path="/partners/groups/:groupId/documents/conocer" element={<GroupCertConocerPage />} />
+              <Route path="/partners/groups/:groupId/documents/insignia" element={<GroupCertInsigniaPage />} />
+              <Route path="/partners/groups/:groupId/analytics" element={<GroupAnalyticsPage />} />
               <Route path="/partners/groups/:groupId/edit" element={<GroupFormPage />} />
+              <Route path="/partners/groups/:groupId/assign-candidates" element={<GroupAssignCandidatesPage />} />
+              <Route path="/partners/groups/:groupId/bulk-upload" element={<GroupBulkUploadPage />} />
+              <Route path="/partners/groups/:groupId/assign-exam" element={<ExamSelectConfigPage />} />
+              <Route path="/partners/groups/:groupId/assign-exam/materials" element={<ExamSelectMaterialsPage />} />
+              <Route path="/partners/groups/:groupId/assign-exam/members" element={<ExamAssignMembersPage />} />
+              <Route path="/partners/groups/:groupId/assign-exam/review" element={<ExamAssignmentReviewPage />} />
+              <Route path="/partners/groups/:groupId/assign-materials" element={<GroupAssignMaterialsPage />} />
+              <Route path="/partners/groups/:groupId/assignments/:examId/detail" element={<AssignmentDetailPage />} />
+              <Route path="/partners/groups/:groupId/assignments/:assignmentId/edit-members" element={<GroupEditAssignmentMembersPage />} />
+              <Route path="/partners/groups/:groupId/assignments/:assignmentId/swap-history" element={<SwapHistoryPage />} />
+              
+              {/* Asignaciones por ECM */}
+              <Route path="/asignaciones-ecm" element={<EcmAssignmentsPage />} />
+              <Route path="/asignaciones-ecm/:ecmId" element={<EcmAssignmentDetailPage />} />
+              <Route path="/asignaciones-ecm/candidato/:ecaId" element={<CandidateAssignmentDetailPage />} />
+              
+              {/* Trámites CONOCER */}
+              <Route path="/tramites-conocer" element={<ConocerTramitesPage />} />
+              <Route path="/tramites-conocer/subir" element={<ConocerUploadPage />} />
+              <Route path="/tramites-conocer/historial" element={<ConocerUploadHistoryPage />} />
+              <Route path="/tramites-conocer/historial/:batchId" element={<ConocerUploadDetailPage />} />
+              <Route path="/tramites-conocer/contactos" element={<ConocerContactsPage />} />
+              
+              {/* Responsable de Plantel */}
+              <Route path="/mi-plantel" element={<MiPlantelPage />} />
+              <Route path="/mi-plantel/reportes" element={<MiPlantelReportesPage />} />
+              <Route path="/mi-plantel/certificados" element={<MiPlantelCertificadosPage />} />
+              <Route path="/mi-plantel/grupos/:groupId" element={<MiPlantelGrupoDetailPage />} />
+              
+              {/* Responsable de Partner */}
+              <Route path="/mi-partner" element={<ResponsablePartnerDashboard />} />
+              <Route path="/mi-partner/certificados" element={<ResponsablePartnerCertificadosPage />} />
+              
+              {/* Financiero - Gestión de Solicitudes de Saldo */}
+              <Route path="/financiero" element={<FinancieroDashboard />} />
+              <Route path="/financiero/solicitudes" element={<FinancieroSolicitudesPage />} />
+              <Route path="/financiero/solicitudes/:id" element={<FinancieroSolicitudDetailPage />} />
+              
+              {/* Gerente - Portal de Gerencia */}
+              <Route path="/gerente" element={<GerenteDashboard />} />
+              <Route path="/gerente/aprobaciones" element={<GerenteApprovalsPage />} />
+              <Route path="/gerente/aprobaciones/:id" element={<GerenteApprovalDetailPage />} />
+              <Route path="/gerente/actividad" element={<GerenteActivityLogsPage />} />
+              <Route path="/gerente/seguridad" element={<GerenteSecurityPage />} />
+              <Route path="/gerente/reportes" element={<GerenteReportsPage />} />
+              <Route path="/gerente/delegaciones" element={<GerenteDelegacionesPage />} />
+              
+              {/* Coordinador - Gestión de Saldo */}
+              <Route path="/mi-saldo" element={<MiSaldoPage />} />
+              <Route path="/mi-saldo/solicitud/:id" element={<MiSolicitudDetailPage />} />
+              <Route path="/solicitar-saldo" element={<SolicitarSaldoPage />} />
+              <Route path="/solicitar-beca" element={<SolicitarBecaPage />} />
+              <Route path="/historial-solicitudes" element={<HistorialSolicitudesPage />} />
+              <Route path="/historial-movimientos" element={<HistorialMovimientosPage />} />
+              <Route path="/historial-asignaciones" element={<HistorialAsignacionesPage />} />
+              
+              {/* Máquinas Virtuales - Calendario de sesiones */}
+              <Route path="/vm-sessions" element={<VmSchedulingPage />} />
+              
+              {/* Grupos - Gestión de grupos por plantel */}
+              <Route path="/grupos" element={<GruposListPage />} />
               
               {/* User Management (Gestión de Usuarios) */}
               <Route path="/user-management" element={<UsersListPage />} />
@@ -216,49 +441,6 @@ function App() {
               <Route path="/user-management/:userId" element={<UserDetailPage />} />
               <Route path="/user-management/:userId/edit" element={<UserFormPage />} />
             </Route>
-
-          </Route>
-
-          {/* Support (Soporte) */}
-          <Route path="/support" element={supportPreviewEnabled ? <SupportLayout /> : <SupportGuard />}>
-            {supportPreviewEnabled ? (
-              <>
-                <Route index element={<Navigate to="/support/dashboard" replace />} />
-                <Route path="dashboard" element={<SupportDashboardPage />} />
-                <Route path="users" element={<SupportUsersPage />} />
-                <Route path="communication" element={<SupportCommunicationPage />} />
-                <Route path="campuses" element={<SupportCampusesPage />} />
-                <Route path="calendar" element={<SupportCalendarPage />} />
-                <Route path="sessions" element={<SupportSessionsPage />} />
-                <Route path="certificates" element={<SupportCertificatesPage />} />
-                <Route path="settings" element={<SupportSettingsPage />} />
-              </>
-            ) : (
-              <Route element={<SupportLayout />}>
-                <Route index element={<Navigate to="/support/dashboard" replace />} />
-                <Route path="dashboard" element={<SupportDashboardPage />} />
-                <Route path="users" element={<SupportUsersPage />} />
-                <Route path="communication" element={<SupportCommunicationPage />} />
-                <Route path="campuses" element={<SupportCampusesPage />} />
-                <Route path="calendar" element={<SupportCalendarPage />} />
-                <Route path="sessions" element={<SupportSessionsPage />} />
-                <Route path="certificates" element={<SupportCertificatesPage />} />
-                <Route path="settings" element={<SupportSettingsPage />} />
-              </Route>
-            )}
-          </Route>
-
-          {/* DEV ONLY: Support routes without auth */}
-          <Route path="/dev/support" element={<SupportLayout />}>
-            <Route index element={<Navigate to="/dev/support/dashboard" replace />} />
-            <Route path="dashboard" element={<SupportDashboardPage />} />
-            <Route path="users" element={<SupportUsersPage />} />
-            <Route path="communication" element={<SupportCommunicationPage />} />
-            <Route path="campuses" element={<SupportCampusesPage />} />
-            <Route path="calendar" element={<SupportCalendarPage />} />
-            <Route path="sessions" element={<SupportSessionsPage />} />
-            <Route path="certificates" element={<SupportCertificatesPage />} />
-            <Route path="settings" element={<SupportSettingsPage />} />
           </Route>
 
           {/* 404 */}
@@ -267,6 +449,7 @@ function App() {
         </Suspense>
         </InactivityWatcher>
       </BrowserRouter>
+      </AuthProvider>
     </SystemReadyGuard>
   )
 }

@@ -26,17 +26,55 @@ from app.models.student_progress import (
     StudentTopicProgress
 )
 from app.models.conocer_certificate import ConocerCertificate
+from app.models.conocer_upload import ConocerUploadBatch, ConocerUploadLog
 from app.models.competency_standard import CompetencyStandard, DeletionRequest
+from app.models.certificate_template import CertificateTemplate
+from app.models.brand import Brand
+from app.models.vm_session import VmSession
+from app.models.badge import BadgeTemplate, IssuedBadge
 from app.models.partner import (
     Partner,
     PartnerStatePresence,
     Campus,
+    CampusCompetencyStandard,
+    SchoolCycle,
     CandidateGroup,
     GroupMember,
     GroupExam,
     GroupExamMaterial,
+    GroupExamMember,
+    GroupStudyMaterial,
+    GroupStudyMaterialMember,
+    EcmCandidateAssignment,
+    EcmRetake,
+    ConocerEmailContact,
+    ConocerSolicitudLog,
     MEXICAN_STATES,
     user_partners
+)
+from app.models.balance import (
+    CoordinatorBalance,
+    BalanceRequest,
+    BalanceTransaction,
+    create_balance_transaction,
+    REQUEST_STATUS,
+    REQUEST_TYPES,
+    TRANSACTION_TYPES,
+    TRANSACTION_CONCEPTS
+)
+from app.models.activity_log import (
+    ActivityLog,
+    log_activity,
+    log_activity_from_request,
+    get_request_info,
+    ACTION_TYPES,
+    ENTITY_TYPES,
+    PERSONAL_ROLES
+)
+from app.models.support_chat import (
+    SupportConversation,
+    SupportConversationParticipant,
+    SupportMessage
 )
 
 __all__ = [
@@ -63,14 +101,51 @@ __all__ = [
     'StudentContentProgress',
     'StudentTopicProgress',
     'ConocerCertificate',
+    'ConocerUploadBatch',
+    'ConocerUploadLog',
     'CompetencyStandard',
     'DeletionRequest',
+    'CertificateTemplate',
+    'Brand',
+    'VmSession',
+    'BadgeTemplate',
+    'IssuedBadge',
     'Partner',
     'PartnerStatePresence',
     'Campus',
+    'CampusCompetencyStandard',
     'CandidateGroup',
     'GroupMember',
     'GroupExam',
+    'GroupExamMaterial',
+    'GroupExamMember',
+    'GroupStudyMaterial',
+    'GroupStudyMaterialMember',
+    'EcmCandidateAssignment',
+    'EcmRetake',
+    'ConocerEmailContact',
+    'ConocerSolicitudLog',
     'MEXICAN_STATES',
-    'user_partners'
+    'user_partners',
+    # Balance models
+    'CoordinatorBalance',
+    'BalanceRequest',
+    'BalanceTransaction',
+    'create_balance_transaction',
+    'REQUEST_STATUS',
+    'REQUEST_TYPES',
+    'TRANSACTION_TYPES',
+    'TRANSACTION_CONCEPTS',
+    # Activity log models
+    'ActivityLog',
+    'log_activity',
+    'log_activity_from_request',
+    'get_request_info',
+    'ACTION_TYPES',
+    'ENTITY_TYPES',
+    'PERSONAL_ROLES',
+    # Support chat models
+    'SupportConversation',
+    'SupportConversationParticipant',
+    'SupportMessage'
 ]
